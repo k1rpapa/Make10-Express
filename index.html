@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>京急 10両編成ミッション</title>
+    <style>
+        /* 息子さんの脳に優しい、ノイズを抑えたクリーンなデザイン */
+        body {
+            font-family: 'Helvetica Neue', Arial, 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+            background-color: #f0f4f8;
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            overflow-x: hidden; /* 電車が走り去る際のはみ出しを隠す */
+        }
+
+        h1 {
+            color: #333;
+            font-size: 28px;
+            text-align: center;
+            height: 40px;
+            margin-bottom: 20px;
+        }
+
+        /* 5両×2段の車庫（グリッドレイアウト） */
+        #trainContainer {
+            display: grid;
+            grid-template-columns: repeat(5, 1fr);
+            gap: 10px;
+            background-color: #e0e0e0;
+            padding: 20px;
+            border-radius: 15px;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.1);
+            margin-bottom: 30px;
+            transition: transform 2s ease-in; /* 発車アニメーション用 */
+        }
+
+        .car-slot {
+            width: 80px;
+            height: 80px;
+            background-size: contain;
+            background-repeat: no-repeat;
+            background-position: center;
+        }
+
+        /* テンキー（1〜9） */
+        #numberPad {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 15px;
+            margin-bottom: 30px;
+            visibility: hidden; /* はじめるを押すまで隠す */
+        }
+
+        .num-btn {
+            width: 80px;
+            height: 80px;
+            font-size: 36px;
+            font-weight: bold;
+            color: #fff;
+            background-color: #007bff;
+            border: none;
+            border-radius: 15px;
+            cursor: pointer;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.2);
+            transition: transform 0.1s;
+        }
+
+        .num-btn:active {
+            transform: scale(0.95);
+        }
+
+        /* コントロールボタン */
+        .control-area {
+            display: flex;
+            gap: 20px;
+        }
+
+        .ctrl-btn {
+            padding: 15px 30px;
+            font-size: 20px;
+            font-weight: bold;
+            color: #fff;
+            border: none;
+            border-radius: 30px;
+            cursor: pointer;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.2);
+        }
+
+        #startBtn { background-color: #28a745; }
+        #endBtn { background-color: #dc3545; display: none; }
+
+        /* 間違えた時の優しいアニメーション（音は鳴らさず揺らすだけ） */
+        @keyframes mildShake {
+            0% { transform: translateX(0); }
+            25% { transform: translateX(-5px); }
+            50% { transform: translateX(5px); }
+            75% { transform: translateX(-5px); }
+            100% { transform: translateX(0); }
+        }
+        .shake {
+            animation: mildShake 0.4s ease-in-out;
+            background-color: #6c757d !important; /* 間違えた時はグレーに */
+        }
+
+        /* 発車アニメーション（画面右へ走り去る） */
+        .run-away {
+            transform: translateX(150vw);
+        }
+    </style>
+</head>
+<body>
+
+    <h1 id="questionText">ボタンをおしてね！</h1>
+
+    <div id="trainContainer">
+        </div>
+
+    <div id="numberPad">
+        </div>
+
+    <div class="control-area">
+        <button id="startBtn" class="ctrl-btn">はじめる</button>
+        <button id="endBtn" class="ctrl-btn">おわる</button>
+    </div>
+
+    <audio id="sndVoice" src="voice.mp3"></audio>
+    <audio id="sndDoremi" src="doremi.mp3"></audio>
+
+    <script>
+        const questionText = document.getElementById('questionText');
+        const trainContainer = document.getElementById('trainContainer');
+        const numberPad = document.getElementById('numberPad');
+        const startBtn = document.getElementById('startBtn');
+        const endBtn = document.getElementById('endBtn');
+        const sndVoice = document.getElementById('sndVoice');
+        const sndDoremi = document.getElementById('sndDoremi');
+
+        let isPlaying = false;
+        let currentTarget = 10;
+        let currentMissing = 0;
+
+        // 初期化：空の車庫を描画し、テンキーを生成
+        function init() {
+            renderTrains(0);
+            for (let i = 1; i <= 9; i++) {
+                const btn = document.createElement('button');
+                btn.className = 'num-btn';
+                btn.textContent = i;
+                btn.onclick = () => checkAnswer(i, btn);
+                numberPad.appendChild(btn);
+            }
+        }
+
+        // 車両の描画
+        function renderTrains(presentCount) {
+            trainContainer.innerHTML = '';
+            for (let i = 0; i < 10; i++) {
+                const slot = document.createElement('div');
+                slot.className = 'car-slot';
+                // 存在する車両には train.png を、空きマスには empty.png を表示
+                if (i < presentCount) {
+                    slot.style.backgroundImage = "url('train.png')";
+                } else {
+                    slot.style.backgroundImage = "url('empty.png')";
+                }
+                trainContainer.appendChild(slot);
+            }
+        }
+
+        // 音声読み上げ
+        function speakQuestion() {
+            // ブラウザのWeb Speech APIを使用
+            const utterance = new SpeechSynthesisUtterance('10両編成にするには、あと何両？');
+            utterance.lang = 'ja-JP';
+            utterance.rate = 0.9; // 少しだけゆっくり
+            speechSynthesis.speak(utterance);
+        }
+
+        // 問題の出題
+        function nextQuestion() {
+            if (!isPlaying) return;
+            
+            trainContainer.classList.remove('run-away'); // アニメーションのリセット
+            
+            // 1〜9のランダムな数を生成（すでにいる車両数）
+            const presentCars = Math.floor(Math.random() * 9) + 1;
+            currentMissing = 10 - presentCars; // 正解の数
+
+            renderTrains(presentCars);
+            questionText.textContent = '10両編成にするにはあと何両？';
+            
+            // 少し待ってから読み上げ（画面描画とのタイミング合わせ）
+            setTimeout(speakQuestion, 500);
+        }
+
+        // 答え合わせ
+        function checkAnswer(selectedNumber, btnElement) {
+            if (!isPlaying) return;
+
+            if (selectedNumber === currentMissing) {
+                // 正解の処理
+                questionText.textContent = 'せいかい！ 出発進行！';
+                
+                // 音声を再生
+                sndVoice.play();
+                setTimeout(() => sndDoremi.play(), 1000); // ボイスの後にドレミを鳴らす
+
+                // 空きマスをすべて車両で埋める（10両満タンの絵を見せる）
+                renderTrains(10);
+
+                // 発車アニメーション
+                setTimeout(() => {
+                    trainContainer.classList.add('run-away');
+                }, 1000);
+
+                // アニメーション終了後に次の問題へ
+                setTimeout(() => {
+                    nextQuestion();
+                }, 3500);
+
+            } else {
+                // 不正解の処理（音は鳴らさず、ボタンを揺らして視覚的にフィードバック）
+                btnElement.classList.add('shake');
+                setTimeout(() => {
+                    btnElement.classList.remove('shake');
+                }, 400);
+            }
+        }
+
+        // はじめるボタン
+        startBtn.onclick = () => {
+            isPlaying = true;
+            startBtn.style.display = 'none';
+            endBtn.style.display = 'inline-block';
+            numberPad.style.visibility = 'visible';
+            
+            // ブラウザの音声再生制限を解除するためのダミー再生
+            sndVoice.volume = 0; sndVoice.play(); sndVoice.pause(); sndVoice.volume = 1;
+            sndDoremi.volume = 0; sndDoremi.play(); sndDoremi.pause(); sndDoremi.volume = 1;
+
+            nextQuestion();
+        };
+
+        // おわるボタン
+        endBtn.onclick = () => {
+            isPlaying = false;
+            startBtn.style.display = 'inline-block';
+            endBtn.style.display = 'none';
+            numberPad.style.visibility = 'hidden';
+            questionText.textContent = 'ボタンをおしてね！';
+            trainContainer.classList.remove('run-away');
+            renderTrains(0);
+            speechSynthesis.cancel(); // 読み上げストップ
+        };
+
+        // 起動時の処理
+        window.onload = init;
+    </script>
+</body>
+</html>
